@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Permisos que usa la app (Semana 8) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Permiso propio que protege el Content Provider: otras apps deben declararlo para leer pedidos -->
+    <permission
+        android:name="com.example.pizzeriaapp.permission.LEER_PEDIDOS"
+        android:description="@string/permiso_leer_pedidos_desc"
+        android:label="@string/permiso_leer_pedidos_label"
+        android:protectionLevel="dangerous" />
+
+    <application
+        android:name=".PizzeriaAplicacion"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PizzeriaApp">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.PizzeriaApp"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Gestión de pedidos. Intent Filter: enlace externo pizzeria://pedido/{id} -->
+        <activity
+            android:name=".PedidosActivity"
+            android:exported="true"
+            android:label="Pedidos"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.PizzeriaApp">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="pedido"
+                    android:scheme="pizzeria" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".NuevoPedidoActivity"
+            android:exported="false"
+            android:label="Nuevo pedido"
+            android:theme="@style/Theme.PizzeriaApp"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".RepartidoresActivity"
+            android:exported="false"
+            android:label="Repartidores"
+            android:theme="@style/Theme.PizzeriaApp" />
+
+        <!-- Service en primer plano: notificaciones de pedido "en camino" y "llegó" -->
+        <service
+            android:name=".servicio.SeguimientoPedidoService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Content Provider de pedidos, protegido con permiso de lectura -->
+        <provider
+            android:name=".proveedor.PedidosProvider"
+            android:authorities="com.example.pizzeriaapp.provider"
+            android:exported="true"
+            android:readPermission="com.example.pizzeriaapp.permission.LEER_PEDIDOS" />
+
+        <!-- Broadcast Receiver con Intent Filter (acción propia).
+             El evento de conexión Wi-Fi se registra en código: ver PizzeriaAplicacion. -->
+        <receiver
+            android:name=".receptor.ConexionWifiReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.pizzeriaapp.ACTION_SINCRONIZAR_PEDIDOS" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

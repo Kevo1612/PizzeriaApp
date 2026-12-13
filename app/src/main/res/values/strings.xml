@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">PizzeriaApp</string>
+    <string name="permiso_leer_pedidos_label">Leer los pedidos de la pizzería</string>
+    <string name="permiso_leer_pedidos_desc">Permite a esta app consultar la lista de pedidos de la pizzería.</string>
+</resources>
