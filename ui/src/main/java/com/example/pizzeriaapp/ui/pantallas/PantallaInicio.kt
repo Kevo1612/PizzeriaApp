@@ -39,6 +39,7 @@ import com.example.pizzeriaapp.ui.componentes.Titulo
 import com.example.pizzeriaapp.ui.componentes.contenidoResponsivo
 import com.example.pizzeriaapp.ui.animaciones.Animaciones
 import com.example.pizzeriaapp.ui.navegacion.Pantalla
+import com.example.pizzeriaapp.ui.navegacion.permitidaPara
 import com.example.pizzeriaapp.ui.viewmodel.PizzeriaViewModel
 import com.example.ui.R
 
@@ -52,6 +53,7 @@ fun PantallaInicio(
     onNavegar: (Pantalla) -> Unit = { viewModel.navegarA(it) }
 ) {
     val resumen by viewModel.resumen.observeAsState()
+    val sesion by viewModel.sesion.observeAsState()
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -81,9 +83,20 @@ fun PantallaInicio(
                 textAlign = TextAlign.Center
             )
 
+            // EFT: saludo con el nombre y el perfil de quien inició sesión
+            sesion?.let {
+                Text(
+                    text = "Hola, ${it.nombre} · ${it.rol.etiqueta}",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center
+                )
+            }
+
             // Fade In del resumen: solo se muestra cuando los datos ya fueron cargados
+            // (el resumen global es solo para el personal)
             AnimatedVisibility(
-                visible = resumen != null,
+                visible = resumen != null && sesion?.esPersonal == true,
                 enter = fadeIn(tween(Animaciones.FADE_IN_PANTALLA)),
                 exit = fadeOut(tween(Animaciones.FADE_OUT_PANTALLA))
             ) {
@@ -94,7 +107,7 @@ fun PantallaInicio(
 
             // Accesos rápidos: misma navegación que el menú desplegable
             Pantalla.entries
-                .filter { it != Pantalla.INICIO }
+                .filter { it != Pantalla.INICIO && it.permitidaPara(sesion) }
                 .forEachIndexed { indice, pantalla ->
                     EntradaEscalonada(indice = indice) {
                         TarjetaAcceso(

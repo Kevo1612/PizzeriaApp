@@ -2,6 +2,7 @@ package com.example.pizzeriaapp.ui.navegacion
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
@@ -39,8 +41,11 @@ import com.example.pizzeriaapp.ui.animaciones.Animaciones
 import com.example.pizzeriaapp.ui.viewmodel.PizzeriaViewModel
 import com.example.pizzeriaapp.ui.componentes.MensajeFlotante
 import com.example.pizzeriaapp.ui.componentes.NotificacionProgreso
+import com.example.pizzeriaapp.datos.Sesion
 import com.example.pizzeriaapp.ui.pantallas.PantallaClientes
+import com.example.pizzeriaapp.ui.pantallas.PantallaHistorial
 import com.example.pizzeriaapp.ui.pantallas.PantallaInicio
+import com.example.pizzeriaapp.ui.pantallas.PantallaLogin
 import com.example.pizzeriaapp.ui.pantallas.PantallaNuevoPedido
 import com.example.pizzeriaapp.ui.pantallas.PantallaPedidos
 import com.example.pizzeriaapp.ui.pantallas.PantallaProductos
@@ -55,11 +60,32 @@ import com.example.pizzeriaapp.ui.pantallas.PantallaRepartidores
  * Semana 8: [onAbrirActividad] permite que la app abra algunas opciones del menú en su
  * propia Activity (intent explícito). Si devuelve true, la navegación interna se omite.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PizzeriaApp(
     viewModel: PizzeriaViewModel,
     onAbrirActividad: (Pantalla) -> Boolean = { false }
+) {
+    // EFT: sin sesión iniciada se muestra el acceso; al ingresar o salir hay un Fade entre ambos
+    val sesion by viewModel.sesion.observeAsState()
+    Crossfade(
+        targetState = sesion != null,
+        animationSpec = tween(Animaciones.FADE_IN_PANTALLA),
+        label = "sesion"
+    ) { conSesion ->
+        if (conSesion) {
+            PizzeriaPrincipal(viewModel, onAbrirActividad, sesion)
+        } else {
+            PantallaLogin(viewModel)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PizzeriaPrincipal(
+    viewModel: PizzeriaViewModel,
+    onAbrirActividad: (Pantalla) -> Boolean,
+    sesion: Sesion?
 ) {
     val navegar: (Pantalla) -> Unit = { destino ->
         if (!onAbrirActividad(destino)) viewModel.navegarA(destino)
@@ -97,9 +123,11 @@ fun PizzeriaApp(
                 actions = {
                     MenuPrincipal(
                         pantallaActual = pantallaActual,
+                        sesion = sesion,
                         habilitado = carga == null,
                         onNavegar = navegar,
-                        onRecargar = viewModel::recargarDatos
+                        onRecargar = viewModel::recargarDatos,
+                        onCerrarSesion = viewModel::cerrarSesion
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -120,6 +148,7 @@ fun PizzeriaApp(
             ) {
                 ContenedorPantallas(
                     pantallaActual = pantallaActual,
+                    sesion = sesion,
                     viewModel = viewModel,
                     onNavegar = navegar
                 )
@@ -146,11 +175,13 @@ fun PizzeriaApp(
 @Composable
 private fun ContenedorPantallas(
     pantallaActual: Pantalla,
+    sesion: Sesion?,
     viewModel: PizzeriaViewModel,
     onNavegar: (Pantalla) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        Pantalla.entries.forEach { pantalla ->
+        // Solo se preparan las pantallas que el perfil puede usar
+        Pantalla.entries.filter { it.permitidaPara(sesion) }.forEach { pantalla ->
             AnimatedVisibility(
                 visible = pantallaActual == pantalla,
                 enter = fadeIn(
@@ -171,6 +202,7 @@ private fun ContenedorPantallas(
                     })
                     Pantalla.PEDIDOS -> PantallaPedidos(viewModel)
                     Pantalla.REPARTIDORES -> PantallaRepartidores(viewModel)
+                    Pantalla.HISTORIAL -> PantallaHistorial(viewModel)
                 }
             }
         }
@@ -184,9 +216,11 @@ private fun ContenedorPantallas(
 @Composable
 private fun MenuPrincipal(
     pantallaActual: Pantalla,
+    sesion: Sesion?,
     habilitado: Boolean,
     onNavegar: (Pantalla) -> Unit,
-    onRecargar: () -> Unit
+    onRecargar: () -> Unit,
+    onCerrarSesion: () -> Unit
 ) {
     var expandido by rememberSaveable { mutableStateOf(false) }
 
@@ -199,7 +233,17 @@ private fun MenuPrincipal(
             expanded = expandido,
             onDismissRequest = { expandido = false }
         ) {
-            Pantalla.entries.forEach { pantalla ->
+            // Quién tiene la sesión iniciada
+            sesion?.let {
+                DropdownMenuItem(
+                    text = { Text("${it.nombre} (${it.rol.etiqueta})", fontWeight = FontWeight.SemiBold) },
+                    onClick = {},
+                    enabled = false
+                )
+                HorizontalDivider()
+            }
+
+            Pantalla.entries.filter { it.permitidaPara(sesion) }.forEach { pantalla ->
                 val esActual = pantalla == pantallaActual
                 DropdownMenuItem(
                     text = {
@@ -230,6 +274,15 @@ private fun MenuPrincipal(
                 onClick = {
                     expandido = false
                     onRecargar()
+                }
+            )
+
+            DropdownMenuItem(
+                text = { Text("Cerrar sesión") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                onClick = {
+                    expandido = false
+                    onCerrarSesion()
                 }
             )
         }

@@ -18,6 +18,7 @@ class NuevoPedidoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!exigirSesion()) return
         setContent {
             PizzeriaAppTheme {
                 PantallaHospedada("Nuevo pedido", viewModel, onVolver = { finish() }) {

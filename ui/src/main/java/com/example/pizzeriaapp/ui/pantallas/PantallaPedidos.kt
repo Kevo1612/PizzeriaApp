@@ -14,11 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.LocalPizza
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -26,11 +32,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,9 +56,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.pizzeriaapp.datos.CategoriaProducto
 import com.example.pizzeriaapp.datos.EstadoPedido
+import com.example.pizzeriaapp.datos.OrdenPedido
 import com.example.pizzeriaapp.datos.Pedido
 import com.example.pizzeriaapp.datos.ResumenPedidos
+import com.example.pizzeriaapp.datos.organizarPedidos
 import com.example.pizzeriaapp.ui.animaciones.Animaciones
 import com.example.pizzeriaapp.ui.componentes.FilaDato
 import com.example.pizzeriaapp.ui.componentes.ListaVacia
@@ -81,8 +95,26 @@ fun PantallaPedidos(
     val pedidos by viewModel.pedidos.observeAsState(emptyList())
     val resumenPedidos by viewModel.resumenPedidos.observeAsState()
     val carga by viewModel.carga.observeAsState()
+    val sesion by viewModel.sesion.observeAsState()
+    val esPersonal = sesion?.esPersonal == true
     val contexto = LocalContext.current
     var porCancelar by remember { mutableStateOf<Pedido?>(null) }
+    var porEliminar by remember { mutableStateOf<Pedido?>(null) }
+
+    // EFT: filtros y orden de la lista (se conservan al girar la pantalla)
+    var texto by rememberSaveable { mutableStateOf("") }
+    var estadoSel by rememberSaveable { mutableStateOf(-1) }
+    var categoriaSel by rememberSaveable { mutableStateOf(-1) }
+    var ordenSel by rememberSaveable { mutableStateOf(0) }
+
+    val lista = remember(pedidos, texto, estadoSel, categoriaSel, ordenSel) {
+        pedidos.organizarPedidos(
+            texto = texto,
+            estado = EstadoPedido.entries.getOrNull(estadoSel),
+            categoria = CategoriaProducto.entries.getOrNull(categoriaSel),
+            orden = OrdenPedido.entries.getOrElse(ordenSel) { OrdenPedido.RECIENTES }
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -90,19 +122,21 @@ fun PantallaPedidos(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                FilledTonalButton(
-                    onClick = viewModel::generarResumenPedidos,
-                    enabled = carga == null && pedidos.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.Assessment, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generar resumen de pedidos")
+            if (esPersonal) {
+                item {
+                    FilledTonalButton(
+                        onClick = viewModel::generarResumenPedidos,
+                        enabled = carga == null && pedidos.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Assessment, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Generar resumen de pedidos")
+                    }
                 }
             }
 
-            if (onExportar != null) {
+            if (esPersonal && onExportar != null) {
                 item {
                     OutlinedButton(
                         onClick = onExportar,
@@ -126,28 +160,61 @@ fun PantallaPedidos(
                 }
             }
 
-            item { Titulo("Pedidos realizados (${pedidos.size})") }
+            item {
+                PanelFiltros(
+                    texto = texto,
+                    onTexto = { texto = it },
+                    estadoSel = estadoSel,
+                    onEstado = { estadoSel = it },
+                    categoriaSel = categoriaSel,
+                    onCategoria = { categoriaSel = it },
+                    ordenSel = ordenSel,
+                    onOrden = { ordenSel = it }
+                )
+            }
+
+            item {
+                Titulo(
+                    if (lista.size == pedidos.size) "Pedidos (${pedidos.size})"
+                    else "Pedidos (${lista.size} de ${pedidos.size})"
+                )
+            }
 
             if (pedidos.isEmpty()) {
                 item {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         ListaVacia("Todavía no hay pedidos.")
-                        OutlinedButton(onClick = { viewModel.navegarA(Pantalla.PRODUCTOS) }) {
-                            Icon(Icons.Filled.LocalPizza, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Crear un pedido")
+                        if (esPersonal) {
+                            OutlinedButton(onClick = { viewModel.navegarA(Pantalla.PRODUCTOS) }) {
+                                Icon(Icons.Filled.LocalPizza, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Crear un pedido")
+                            }
                         }
+                    }
+                }
+            } else if (lista.isEmpty()) {
+                item {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ListaVacia("Ningún pedido coincide con los filtros.")
+                        OutlinedButton(onClick = {
+                            texto = ""
+                            estadoSel = -1
+                            categoriaSel = -1
+                            ordenSel = 0
+                        }) { Text("Limpiar filtros") }
                     }
                 }
             }
 
-            // Los pedidos más recientes primero
-            items(pedidos.reversed(), key = { it.idPedido }) { pedido ->
+            items(lista, key = { it.idPedido }) { pedido ->
                 TarjetaPedido(
                     pedido = pedido,
                     destacado = pedido.idPedido == pedidoDestacado,
+                    soloLectura = !esPersonal,
                     onActualizar = { onActualizar(pedido) },
                     onCancelar = { porCancelar = pedido },
+                    onEliminar = { porEliminar = pedido },
                     onCompartir = { compartirPedido(contexto, pedido) },
                     modifier = Modifier.animateItem()
                 )
@@ -169,6 +236,113 @@ fun PantallaPedidos(
             },
             dismissButton = { TextButton(onClick = { porCancelar = null }) { Text("No") } }
         )
+    }
+
+    // EFT: confirmación antes de eliminar un pedido
+    porEliminar?.let { pedido ->
+        AlertDialog(
+            onDismissRequest = { porEliminar = null },
+            title = { Text("Eliminar pedido") },
+            text = {
+                Text(
+                    "¿Eliminar el pedido #${pedido.idPedido} de ${pedido.cliente.nombre}? " +
+                        "Esta acción no se puede deshacer."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.eliminarPedido(pedido.idPedido)
+                    porEliminar = null
+                }) { Text("Sí, eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { porEliminar = null }) { Text("No") } }
+        )
+    }
+}
+
+/**
+ * EFT – Paso 2: búsqueda, filtros por estado y por categoría de producto, y orden de la lista.
+ * Los valores -1 significan "todos".
+ */
+@Composable
+private fun PanelFiltros(
+    texto: String,
+    onTexto: (String) -> Unit,
+    estadoSel: Int,
+    onEstado: (Int) -> Unit,
+    categoriaSel: Int,
+    onCategoria: (Int) -> Unit,
+    ordenSel: Int,
+    onOrden: (Int) -> Unit
+) {
+    var menuOrden by remember { mutableStateOf(false) }
+    val ordenActual = OrdenPedido.entries.getOrElse(ordenSel) { OrdenPedido.RECIENTES }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = texto,
+            onValueChange = onTexto,
+            label = { Text("Buscar por cliente, producto o #pedido") },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (texto.isNotEmpty()) {
+                    IconButton(onClick = { onTexto("") }) {
+                        Icon(Icons.Filled.Clear, contentDescription = "Borrar búsqueda")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text("Estado", style = MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(selected = estadoSel == -1, onClick = { onEstado(-1) }, label = { Text("Todos") })
+            EstadoPedido.entries.forEach { estado ->
+                FilterChip(
+                    selected = estadoSel == estado.ordinal,
+                    onClick = { onEstado(estado.ordinal) },
+                    label = { Text(estado.etiqueta) }
+                )
+            }
+        }
+
+        Text("Categoría de producto", style = MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(selected = categoriaSel == -1, onClick = { onCategoria(-1) }, label = { Text("Todas") })
+            CategoriaProducto.entries.forEach { categoria ->
+                FilterChip(
+                    selected = categoriaSel == categoria.ordinal,
+                    onClick = { onCategoria(categoria.ordinal) },
+                    label = { Text(categoria.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                )
+            }
+        }
+
+        Box {
+            OutlinedButton(onClick = { menuOrden = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.FilterList, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Ordenar: ${ordenActual.etiqueta}")
+            }
+            DropdownMenu(expanded = menuOrden, onDismissRequest = { menuOrden = false }) {
+                OrdenPedido.entries.forEach { orden ->
+                    DropdownMenuItem(
+                        text = { Text(orden.etiqueta) },
+                        onClick = {
+                            onOrden(orden.ordinal)
+                            menuOrden = false
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -206,8 +380,10 @@ private fun colorEstado(estado: EstadoPedido): Color = when (estado) {
 private fun TarjetaPedido(
     pedido: Pedido,
     destacado: Boolean,
+    soloLectura: Boolean,
     onActualizar: () -> Unit,
     onCancelar: () -> Unit,
+    onEliminar: () -> Unit,
     onCompartir: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -239,27 +415,45 @@ private fun TarjetaPedido(
                 Text("Repartidor: ${it.nombre}", style = MaterialTheme.typography.bodySmall)
             }
 
+            if (!soloLectura) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(onClick = onActualizar, enabled = siguiente != null) {
+                        Text(if (siguiente != null) "Actualizar" else "Finalizado")
+                    }
+                    OutlinedButton(
+                        onClick = onCancelar,
+                        enabled = !pedido.estado.esFinal,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) { Text("Cancelar") }
+                }
+            }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(onClick = onActualizar, enabled = siguiente != null) {
-                    Text(if (siguiente != null) "Actualizar" else "Finalizado")
-                }
-                OutlinedButton(
-                    onClick = onCancelar,
-                    enabled = !pedido.estado.esFinal,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) { Text("Cancelar") }
+                Text(
+                    text = if (siguiente != null && !soloLectura) "Siguiente estado: ${siguiente.etiqueta}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.weight(1f)
+                )
                 IconButton(onClick = onCompartir) {
                     Icon(Icons.Filled.Share, contentDescription = "Compartir pedido")
                 }
-            }
-            siguiente?.let {
-                Text("Siguiente estado: ${it.etiqueta}", style = MaterialTheme.typography.labelSmall)
+                if (!soloLectura) {
+                    IconButton(onClick = onEliminar) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Eliminar pedido",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
     }

@@ -29,6 +29,7 @@ class PedidosActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!exigirSesion()) return
         procesarEnlace(intent)
         setContent {
             PizzeriaAppTheme {

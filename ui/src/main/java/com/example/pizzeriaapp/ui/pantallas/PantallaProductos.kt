@@ -1,5 +1,7 @@
 package com.example.pizzeriaapp.ui.pantallas
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.pizzeriaapp.datos.CategoriaProducto
 import com.example.pizzeriaapp.datos.Cliente
 import com.example.pizzeriaapp.datos.Producto
 import com.example.pizzeriaapp.datos.Promocionable
@@ -53,6 +57,11 @@ fun PantallaProductos(viewModel: PizzeriaViewModel) {
     val clientes by viewModel.clientes.observeAsState(emptyList())
     val seleccionado by viewModel.clienteSeleccionado.observeAsState()
     var cantidad by rememberSaveable { mutableStateOf("1") }
+    // EFT: el catálogo se puede filtrar por categoría (-1 = todas)
+    var categoriaSel by rememberSaveable { mutableStateOf(-1) }
+    val catalogo = viewModel.productos.filter {
+        categoriaSel == -1 || it.categoria.ordinal == categoriaSel
+    }
 
     val errorCantidad = when {
         cantidad.isEmpty() -> null
@@ -93,7 +102,27 @@ fun PantallaProductos(viewModel: PizzeriaViewModel) {
 
             item { Titulo("Catálogo") }
 
-            itemsIndexed(viewModel.productos) { indice, producto ->
+            item {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = categoriaSel == -1,
+                        onClick = { categoriaSel = -1 },
+                        label = { Text("Todas") }
+                    )
+                    CategoriaProducto.entries.forEach { categoria ->
+                        FilterChip(
+                            selected = categoriaSel == categoria.ordinal,
+                            onClick = { categoriaSel = categoria.ordinal },
+                            label = { Text(categoria.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(catalogo) { indice, producto ->
                 EntradaEscalonada(indice = indice) {
                     TarjetaProducto(
                         producto = producto,

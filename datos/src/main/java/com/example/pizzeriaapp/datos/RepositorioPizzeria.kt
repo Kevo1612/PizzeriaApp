@@ -1,7 +1,9 @@
 package com.example.pizzeriaapp.datos
 
+import com.example.pizzeriaapp.utilidades.Formateador
 import com.example.pizzeriaapp.utilidades.Resultado
 import com.example.pizzeriaapp.utilidades.Validaciones
+import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -45,6 +47,28 @@ class RepositorioPizzeria {
         Repartidor("Javiera Soto", "+56933334444", "Norte"),
         Repartidor("Matías Rojas", "+56977778888", "Sur")
     )
+
+    // ---------- EFT: historial de actividades ----------
+
+    private val historial = mutableListOf<EventoHistorial>()
+    private var siguienteIdEvento = 1
+
+    /** Anota una actividad. [usuario] por defecto es quien tiene la sesión iniciada ("Sistema" si nadie). */
+    private fun registrarEvento(
+        tipo: TipoEvento,
+        idPedido: Int?,
+        cliente: String,
+        detalle: String,
+        usuario: String? = null
+    ) {
+        val actor = usuario ?: ServicioAutenticacion.compartido.sesionActual?.nombre ?: "Sistema"
+        historial.add(
+            EventoHistorial(siguienteIdEvento++, LocalDateTime.now(), tipo, idPedido, cliente, detalle, actor)
+        )
+    }
+
+    @Synchronized
+    fun obtenerHistorial(): List<EventoHistorial> = historial.toList()
 
     // ---------- Semana 8: avisos de cambios ----------
 
@@ -104,8 +128,71 @@ class RepositorioPizzeria {
         }
 
         clientes.add(cliente)
+        registrarEvento(TipoEvento.CLIENTE, null, cliente.nombre, "Cliente registrado")
         notificar()
         return Resultado.Exito(cliente)
+    }
+
+    /**
+     * EFT – editar un cliente. Sus pedidos pasan a mostrar los datos nuevos.
+     * Falla si el nombre/correo nuevos ya pertenecen a otro cliente.
+     */
+    @Synchronized
+    fun actualizarCliente(
+        original: Cliente,
+        nombre: String,
+        correo: String,
+        telefono: String,
+        direccion: String
+    ): Resultado<Cliente> {
+        if (original !in clientes) return Resultado.Error("El cliente ya no existe.")
+        if (nombre.isBlank()) return Resultado.Error("El nombre es obligatorio.")
+        Validaciones.mensajeErrorCorreo(correo)?.let { return Resultado.Error(it) }
+        Validaciones.mensajeErrorTelefono(telefono)?.let { return Resultado.Error(it) }
+
+        val nuevo = Cliente(
+            nombre.trim(),
+            correo.trim(),
+            Validaciones.normalizarTelefono(telefono),
+            direccion.trim().ifEmpty { "Sin dirección" }
+        )
+
+        // La igualdad de Cliente es nombre + correo: si cambian, no puede coincidir con otro cliente
+        if (nuevo != original && clientes.any { it == nuevo }) {
+            return Resultado.Error("Ya existe otro cliente con ese nombre y correo.")
+        }
+
+        val indice = clientes.indexOf(original)
+        clientes[indice] = nuevo
+        registro.eliminarCliente(original)
+        registro.registrarCliente(nuevo)
+        for (i in pedidos.indices) {
+            if (pedidos[i].cliente == original) pedidos[i] = pedidos[i].conCliente(nuevo)
+        }
+
+        registrarEvento(TipoEvento.CLIENTE, null, nuevo.nombre, "Datos del cliente actualizados")
+        notificar()
+        return Resultado.Exito(nuevo)
+    }
+
+    /**
+     * EFT – eliminar un cliente. No se permite si tiene pedidos en curso; sus pedidos ya
+     * terminados se conservan en el historial.
+     */
+    @Synchronized
+    fun eliminarCliente(cliente: Cliente): Resultado<Unit> {
+        val enCurso = pedidos.count { it.cliente == cliente && !it.estado.esFinal }
+        if (enCurso > 0) {
+            return Resultado.Error(
+                "No se puede eliminar a ${cliente.nombre}: tiene $enCurso pedido(s) en curso."
+            )
+        }
+        if (!clientes.remove(cliente)) return Resultado.Error("El cliente ya no existe.")
+
+        registro.eliminarCliente(cliente)
+        registrarEvento(TipoEvento.CLIENTE, null, cliente.nombre, "Cliente eliminado")
+        notificar()
+        return Resultado.Exito(Unit)
     }
 
     @Synchronized
@@ -123,6 +210,10 @@ class RepositorioPizzeria {
         )
 
         pedidos.add(pedido)
+        registrarEvento(
+            TipoEvento.CREADO, pedido.idPedido, cliente.nombre,
+            "${producto.nombre} x$cantidad por ${Formateador.formatearPrecio(pedido.calcularTotal())}"
+        )
         notificar()
         return Resultado.Exito(pedido.copia())
     }
@@ -169,9 +260,57 @@ class RepositorioPizzeria {
             pedido.repartidor?.disponible = true
         }
 
+        val anterior = pedido.estado
         pedido.cambiarEstado(nuevoEstado)
+        val repartidorTexto = pedido.repartidor?.let { " (repartidor: ${it.nombre})" }.orEmpty()
+        registrarEvento(
+            if (nuevoEstado == EstadoPedido.CANCELADO) TipoEvento.CANCELADO else TipoEvento.ESTADO,
+            idPedido, pedido.cliente.nombre,
+            "${anterior.etiqueta} → ${nuevoEstado.etiqueta}$repartidorTexto"
+        )
         notificar()
         return Resultado.Exito(pedido.copia())
+    }
+
+    /** EFT – eliminar un pedido. Si estaba en camino, el repartidor queda libre. */
+    @Synchronized
+    fun eliminarPedido(idPedido: Int): Resultado<Unit> {
+        val pedido = pedidos.firstOrNull { it.idPedido == idPedido }
+            ?: return Resultado.Error("No existe el pedido #$idPedido.")
+
+        if (!pedido.estado.esFinal) pedido.repartidor?.disponible = true
+        pedidos.remove(pedido)
+        registrarEvento(
+            TipoEvento.ELIMINADO, idPedido, pedido.cliente.nombre,
+            "Pedido eliminado (estaba: ${pedido.estado.etiqueta})"
+        )
+        notificar()
+        return Resultado.Exito(Unit)
+    }
+
+    /**
+     * EFT – recordatorios automáticos. Devuelve los pedidos que llevan [umbralMs] o más en
+     * "En preparación" o "Listo" sin cambiar de estado, y los marca para no avisar dos veces.
+     */
+    @Synchronized
+    fun pedidosParaRecordar(ahora: Long, umbralMs: Long): List<Pedido> {
+        val pendientes = pedidos.filter {
+            (it.estado == EstadoPedido.EN_PREPARACION || it.estado == EstadoPedido.LISTO) &&
+                !it.recordado &&
+                ahora - it.actualizadoEn >= umbralMs
+        }
+        if (pendientes.isEmpty()) return emptyList()
+
+        pendientes.forEach {
+            it.recordado = true
+            registrarEvento(
+                TipoEvento.RECORDATORIO, it.idPedido, it.cliente.nombre,
+                "Recordatorio: lleva ${(ahora - it.actualizadoEn) / 60_000} min en \"${it.estado.etiqueta}\"",
+                usuario = "Sistema"
+            )
+        }
+        notificar()
+        return pendientes.map { it.copia() }
     }
 
     @Synchronized

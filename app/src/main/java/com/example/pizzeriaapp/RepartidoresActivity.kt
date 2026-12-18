@@ -16,6 +16,7 @@ class RepartidoresActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!exigirSesion()) return
         setContent {
             PizzeriaAppTheme {
                 PantallaHospedada("Repartidores", viewModel, onVolver = { finish() }) {

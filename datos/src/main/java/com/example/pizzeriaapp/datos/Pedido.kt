@@ -46,6 +46,12 @@ class Pedido(
     /** Semana 8: repartidor asignado cuando el pedido sale "En camino". */
     var repartidor: Repartidor? = null
 
+    /** EFT: momento (en ms) del último cambio de estado; sirve para los recordatorios automáticos. */
+    var actualizadoEn: Long = System.currentTimeMillis()
+
+    /** EFT: true si ya se envió el recordatorio para el estado actual (evita avisos repetidos). */
+    var recordado: Boolean = false
+
     init {
         require(productos.isNotEmpty()) { "El pedido debe contener al menos un producto." }
     }
@@ -57,7 +63,20 @@ class Pedido(
      */
     fun copia(): Pedido = Pedido(
         idPedido, cliente, productos, estado, fecha, notas, inicioPromocion, finPromocion
-    ).also { it.repartidor = repartidor }
+    ).also {
+        it.repartidor = repartidor
+        it.actualizadoEn = actualizadoEn
+        it.recordado = recordado
+    }
+
+    /** Copia del pedido asociada a otro cliente (cuando se editan los datos del cliente). */
+    fun conCliente(nuevo: Cliente): Pedido = Pedido(
+        idPedido, nuevo, productos, estado, fecha, notas, inicioPromocion, finPromocion
+    ).also {
+        it.repartidor = repartidor
+        it.actualizadoEn = actualizadoEn
+        it.recordado = recordado
+    }
 
     fun calcularSubtotal(): Double = productos.sumOf { it.producto.precio * it.cantidad }
 
@@ -105,6 +124,8 @@ class Pedido(
 
     fun cambiarEstado(nuevoEstado: EstadoPedido) {
         estado = nuevoEstado
+        actualizadoEn = System.currentTimeMillis()
+        recordado = false
     }
 
     // Sobrecarga del operador +

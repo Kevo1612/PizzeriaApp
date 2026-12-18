@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pizzeriaapp.datos.Cliente
 import com.example.pizzeriaapp.datos.EstadoPedido
+import com.example.pizzeriaapp.datos.EventoHistorial
 import com.example.pizzeriaapp.datos.Pedido
 import com.example.pizzeriaapp.datos.Producto
 import com.example.pizzeriaapp.datos.Repartidor
@@ -13,6 +14,8 @@ import com.example.pizzeriaapp.datos.RepositorioPizzeria
 import com.example.pizzeriaapp.datos.ResumenClientes
 import com.example.pizzeriaapp.datos.ResumenGeneral
 import com.example.pizzeriaapp.datos.ResumenPedidos
+import com.example.pizzeriaapp.datos.ServicioAutenticacion
+import com.example.pizzeriaapp.datos.Sesion
 import com.example.pizzeriaapp.ui.navegacion.Pantalla
 import com.example.pizzeriaapp.utilidades.Resultado
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,20 @@ class PizzeriaViewModel : ViewModel() {
     // Semana 8: repositorio compartido con el Service y el Content Provider (misma instancia)
     private val repositorio = RepositorioPizzeria.compartido
 
+    // EFT: autenticación (instancia compartida: todas las Activity ven la misma sesión)
+    private val autenticacion = ServicioAutenticacion.compartido
+
     val productos: List<Producto> = repositorio.productos
+
+    private val _sesion = MutableLiveData<Sesion?>(autenticacion.sesionActual)
+    /** null = nadie ha iniciado sesión (se muestra la pantalla de acceso). */
+    val sesion: LiveData<Sesion?> = _sesion
+
+    private val _historial = MutableLiveData<List<EventoHistorial>>(emptyList())
+    val historial: LiveData<List<EventoHistorial>> = _historial
+
+    private val _busquedaHistorial = MutableLiveData("")
+    val busquedaHistorial: LiveData<String> = _busquedaHistorial
 
     private val _clientes = MutableLiveData<List<Cliente>>(emptyList())
     val clientes: LiveData<List<Cliente>> = _clientes
@@ -89,10 +105,29 @@ class PizzeriaViewModel : ViewModel() {
      * El repositorio avisa y se publican los datos nuevos con postValue.
      */
     private val oyenteRepositorio: () -> Unit = {
-        _clientes.postValue(repositorio.obtenerClientes())
-        _pedidos.postValue(repositorio.obtenerPedidos())
+        _clientes.postValue(clientesVisibles(repositorio.obtenerClientes()))
+        _pedidos.postValue(pedidosVisibles(repositorio.obtenerPedidos()))
         _repartidores.postValue(repositorio.obtenerRepartidores())
+        _historial.postValue(historialVisible(repositorio.obtenerHistorial()))
         _resumen.postValue(repositorio.resumen())
+    }
+
+    // ---------- EFT: lo que cada rol puede ver ----------
+    // El personal ve todo; un cliente solo ve sus propios pedidos y su historial.
+
+    private fun clientesVisibles(todos: List<Cliente>): List<Cliente> =
+        if (autenticacion.sesionActual?.esPersonal == true) todos else emptyList()
+
+    private fun pedidosVisibles(todos: List<Pedido>): List<Pedido> {
+        val actual = autenticacion.sesionActual ?: return emptyList()
+        return if (actual.esPersonal) todos
+        else todos.filter { it.cliente.correo.equals(actual.correo, ignoreCase = true) }
+    }
+
+    private fun historialVisible(todos: List<EventoHistorial>): List<EventoHistorial> {
+        val actual = autenticacion.sesionActual ?: return emptyList()
+        return if (actual.esPersonal) todos
+        else todos.filter { it.cliente.equals(actual.nombre, ignoreCase = true) }
     }
 
     init {
@@ -197,10 +232,57 @@ class PizzeriaViewModel : ViewModel() {
     }
 
     private fun refrescar() {
-        _clientes.value = repositorio.obtenerClientes()
-        _pedidos.value = repositorio.obtenerPedidos()
+        _clientes.value = clientesVisibles(repositorio.obtenerClientes())
+        _pedidos.value = pedidosVisibles(repositorio.obtenerPedidos())
         _repartidores.value = repositorio.obtenerRepartidores()
+        _historial.value = historialVisible(repositorio.obtenerHistorial())
         _resumen.value = repositorio.resumen()
+    }
+
+    // ---------- EFT: autenticación ----------
+
+    /** Devuelve null si el ingreso fue exitoso, o el mensaje de error para mostrarlo en el login. */
+    fun iniciarSesion(usuario: String, clave: String): String? =
+        when (val resultado = autenticacion.iniciarSesion(usuario, clave)) {
+            is Resultado.Exito -> {
+                _sesion.value = resultado.valor
+                _pantallaActual.value = Pantalla.INICIO
+                refrescar()
+                null
+            }
+            is Resultado.Error -> resultado.mensaje
+        }
+
+    fun cerrarSesion() {
+        autenticacion.cerrarSesion()
+        _sesion.value = null
+        _pantallaActual.value = Pantalla.INICIO
+        _resumenClientes.value = null
+        _resumenPedidos.value = null
+        refrescar()
+    }
+
+    /** Recuperación de contraseña, paso 1: devuelve el código (correo simulado) o un error. */
+    fun solicitarCodigo(correo: String): Resultado<String> = autenticacion.solicitarCodigo(correo)
+
+    /** Recuperación de contraseña, paso 2. */
+    fun restablecerClave(
+        correo: String,
+        codigo: String,
+        nuevaClave: String,
+        confirmacion: String
+    ): Resultado<Unit> = autenticacion.restablecerClave(correo, codigo, nuevaClave, confirmacion)
+
+    // ---------- EFT: historial ----------
+
+    fun buscarEnHistorial(texto: String) {
+        _busquedaHistorial.value = texto
+    }
+
+    /** Abre el historial ya filtrado por el nombre del cliente. */
+    fun verHistorialDe(cliente: Cliente) {
+        _busquedaHistorial.value = cliente.nombre
+        navegarA(Pantalla.HISTORIAL)
     }
 
     fun navegarA(pantalla: Pantalla) {
@@ -216,8 +298,14 @@ class PizzeriaViewModel : ViewModel() {
     }
 
     /** Devuelve true si el cliente se registró (para que la UI limpie el formulario). */
-    fun registrarCliente(nombre: String, correo: String, telefono: String): Boolean {
-        return when (val resultado = repositorio.registrarCliente(nombre, correo, telefono)) {
+    fun registrarCliente(
+        nombre: String,
+        correo: String,
+        telefono: String,
+        direccion: String = ""
+    ): Boolean {
+        val direccionFinal = direccion.trim().ifEmpty { "Sin dirección" }
+        return when (val resultado = repositorio.registrarCliente(nombre, correo, telefono, direccionFinal)) {
             is Resultado.Exito -> {
                 refrescar()
                 _resumenClientes.value = null
@@ -282,6 +370,59 @@ class PizzeriaViewModel : ViewModel() {
     }
 
     fun cancelarPedido(idPedido: Int) = cambiarEstadoPedido(idPedido, EstadoPedido.CANCELADO)
+
+    // ---------- EFT: CRUD de clientes y eliminación de pedidos ----------
+
+    /** Devuelve true si el cliente se actualizó (para que la UI cierre el modo edición). */
+    fun actualizarCliente(
+        original: Cliente,
+        nombre: String,
+        correo: String,
+        telefono: String,
+        direccion: String
+    ): Boolean {
+        return when (val resultado = repositorio.actualizarCliente(original, nombre, correo, telefono, direccion)) {
+            is Resultado.Exito -> {
+                refrescar()
+                _resumenClientes.value = null
+                _resumenPedidos.value = null
+                if (_clienteSeleccionado.value == original) _clienteSeleccionado.value = resultado.valor
+                _mensaje.value = MensajeUi("Cliente ${resultado.valor.nombre} actualizado.", false)
+                true
+            }
+            is Resultado.Error -> {
+                _mensaje.value = MensajeUi(resultado.mensaje, true)
+                false
+            }
+        }
+    }
+
+    fun eliminarCliente(cliente: Cliente) {
+        when (val resultado = repositorio.eliminarCliente(cliente)) {
+            is Resultado.Exito -> {
+                refrescar()
+                _resumenClientes.value = null
+                _resumenPedidos.value = null
+                if (_clienteSeleccionado.value == cliente) {
+                    _clienteSeleccionado.value = repositorio.obtenerClientes().lastOrNull()
+                }
+                _mensaje.value = MensajeUi("Cliente ${cliente.nombre} eliminado.", false)
+            }
+            is Resultado.Error -> _mensaje.value = MensajeUi(resultado.mensaje, true)
+        }
+    }
+
+    fun eliminarPedido(idPedido: Int) {
+        when (val resultado = repositorio.eliminarPedido(idPedido)) {
+            is Resultado.Exito -> {
+                refrescar()
+                _resumenClientes.value = null
+                _resumenPedidos.value = null
+                _mensaje.value = MensajeUi("Pedido #$idPedido eliminado.", false)
+            }
+            is Resultado.Error -> _mensaje.value = MensajeUi(resultado.mensaje, true)
+        }
+    }
 
     fun mostrarMensaje(texto: String, esError: Boolean = false) {
         _mensaje.value = MensajeUi(texto, esError)

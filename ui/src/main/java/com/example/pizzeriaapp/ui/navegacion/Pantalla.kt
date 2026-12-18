@@ -2,12 +2,14 @@ package com.example.pizzeriaapp.ui.navegacion
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddShoppingCart
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocalPizza
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.pizzeriaapp.datos.Sesion
 
 /**
  * Pantallas de la aplicación. Cada una tiene el título de la barra superior,
@@ -55,5 +57,22 @@ enum class Pantalla(
         opcionMenu = "Repartidores",
         descripcion = "Seguimiento de entregas",
         icono = Icons.Filled.LocalShipping
+    ),
+    // EFT: registro de actividades (quién hizo qué y cuándo)
+    HISTORIAL(
+        titulo = "Historial",
+        opcionMenu = "Historial de actividades",
+        descripcion = "Registro de pedidos, estados y recordatorios",
+        icono = Icons.Filled.History
     )
+}
+
+/**
+ * EFT: qué pantallas puede usar cada perfil. El personal usa todas; un cliente solo
+ * consulta el inicio, sus pedidos y su historial.
+ */
+fun Pantalla.permitidaPara(sesion: Sesion?): Boolean = when {
+    sesion == null -> false
+    sesion.esPersonal -> true
+    else -> this == Pantalla.INICIO || this == Pantalla.PEDIDOS || this == Pantalla.HISTORIAL
 }

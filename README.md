@@ -32,6 +32,16 @@ utilidades/   Validaciones, formateo y manejo de resultados
 2. Ejecutar el módulo `app` en un emulador o dispositivo (minSdk 26).
 3. En Android 13 o superior, aceptar el permiso de notificaciones.
 
+## Cuentas de prueba
+
+| Perfil | Usuario | Contraseña | Correo (para recuperar contraseña) |
+|---|---|---|---|
+| Personal de la pizzería | `admin` | `Admin123` | admin@pizzeria.cl |
+| Cliente | `juan` | `Cliente123` | juan@gmail.com |
+
+El personal gestiona clientes, pedidos y repartidores. El cliente solo ve sus pedidos y su historial.
+En "¿Olvidaste tu contraseña?" el código aparece en pantalla como correo simulado.
+
 ## Pruebas
 - Unitarias: `datos/src/test` (estados de pedido, repartidores y resúmenes).
 - Enlace externo: `adb shell am start -a android.intent.action.VIEW -d "pizzeria://pedido/1"`

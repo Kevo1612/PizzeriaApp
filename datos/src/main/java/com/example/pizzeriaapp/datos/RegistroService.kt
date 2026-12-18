@@ -11,6 +11,9 @@ class RegistroService {
     /** Devuelve true si se registró, false si ya existía (duplicado). */
     fun registrarCliente(cliente: Cliente): Boolean = clientes.add(cliente)
 
+    /** Quita un cliente del registro (para poder volver a registrarlo o cambiar sus datos). */
+    fun eliminarCliente(cliente: Cliente): Boolean = clientes.remove(cliente)
+
     fun registrarProducto(producto: Producto): Boolean = productos.add(producto)
 
     fun cantidadClientes(): Int = clientes.size
